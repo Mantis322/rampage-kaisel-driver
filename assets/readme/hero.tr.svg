@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="410" viewBox="0 0 1200 410" role="img" aria-labelledby="title desc" font-family="Bahnschrift, 'DIN Alternate', 'Segoe UI', -apple-system, BlinkMacSystemFont, sans-serif">
+  <title id="title">Kaisel klavye ayarları</title>
+  <desc id="desc">Kaisel’in manyetik tuşları yandan görünüş: her tuşun kendi basma noktası var.</desc>
+  <rect width="1200" height="410" rx="26" fill="#141517"/>
+  <g id="title-block">
+    <text x="64" y="158" font-size="108" font-weight="700" fill="#ecedee">Kaisel</text>
+    <text x="68" y="222" font-size="32" fill="#ecedee">Her tuşun basma derinliğini</text>
+    <text x="68" y="264" font-size="32" fill="#ecedee">ve ışığını kendin ayarla.</text>
+    <text x="68" y="334" font-size="22" fill="#a6abb2">Rampage Kaisel manyetik klavye için</text>
+  </g>
+  <g id="key-travel">
+    <path d="M690 112H702" stroke="#a6abb2" stroke-width="2"/><text x="680" y="119" font-size="20" text-anchor="end" fill="#a6abb2">0 mm</text>
+    <path d="M690 176H702" stroke="#a6abb2" stroke-width="2"/><text x="680" y="183" font-size="20" text-anchor="end" fill="#a6abb2">1</text>
+    <path d="M690 240H702" stroke="#a6abb2" stroke-width="2"/><text x="680" y="247" font-size="20" text-anchor="end" fill="#a6abb2">2</text>
+    <path d="M690 304H702" stroke="#a6abb2" stroke-width="2"/><text x="680" y="311" font-size="20" text-anchor="end" fill="#a6abb2">3</text>
+    <g id="key-w"><rect x="718" y="112" width="90" height="224" rx="8" fill="#212326"/>
+      <path d="M713 144.0H813" stroke="#f5c518" stroke-width="4"/>
+      <rect x="723" y="168.4" width="80" height="46" rx="8" fill="#f5c518"/><text x="763" y="201.4" font-size="28" font-weight="700" text-anchor="middle" fill="#141517">W</text>
+      <text x="763" y="372" font-size="24" text-anchor="middle" fill="#f5c518">0,50</text></g>
+    <g id="key-a"><rect x="826" y="112" width="90" height="224" rx="8" fill="#212326"/>
+      <path d="M821 188.8H921" stroke="#f5c518" stroke-width="4"/>
+      <rect x="831" y="66.0" width="80" height="46" rx="8" fill="#42464c"/><text x="871" y="99.0" font-size="28" font-weight="700" text-anchor="middle" fill="#ecedee">A</text>
+      <text x="871" y="372" font-size="24" text-anchor="middle" fill="#f5c518">1,20</text></g>
+    <g id="key-s"><rect x="934" y="112" width="90" height="224" rx="8" fill="#212326"/>
+      <path d="M929 240.0H1029" stroke="#f5c518" stroke-width="4"/>
+      <rect x="939" y="258.0" width="80" height="46" rx="8" fill="#f5c518"/><text x="979" y="291.0" font-size="28" font-weight="700" text-anchor="middle" fill="#141517">S</text>
+      <text x="979" y="372" font-size="24" text-anchor="middle" fill="#f5c518">2,00</text></g>
+    <g id="key-d"><rect x="1042" y="112" width="90" height="224" rx="8" fill="#212326"/>
+      <path d="M1037 304.0H1137" stroke="#f5c518" stroke-width="4"/>
+      <rect x="1047" y="136.4" width="80" height="46" rx="8" fill="#42464c"/><text x="1087" y="169.4" font-size="28" font-weight="700" text-anchor="middle" fill="#ecedee">D</text>
+      <text x="1087" y="372" font-size="24" text-anchor="middle" fill="#f5c518">3,00</text></g>
+  </g>
+</svg>
