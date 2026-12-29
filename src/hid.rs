@@ -1,4 +1,5 @@
 //! Kaisel (RongYuan RY5088) ayar protokolü: 64 baytlık HID feature raporları.
+use crate::lang::t;
 use hidapi::{HidApi, HidDevice};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::PathBuf, thread::sleep, time::Duration};
@@ -84,7 +85,7 @@ impl State {
                     && (1..=680).contains(&v.rt_lift)
                     && v.dead <= 680
             });
-        if ok { Ok(()) } else { Err("Ayarlar geçerli aralığın dışında; hiçbir şey yazılmadı.".into()) }
+        if ok { Ok(()) } else { Err(t("Ayarlar geçerli aralığın dışında; hiçbir şey yazılmadı.", "The settings are out of range; nothing was written.").into()) }
     }
 }
 
@@ -143,14 +144,17 @@ fn open_usage(api: &HidApi, usage: u16) -> Res<HidDevice> {
         .find(|d| {
             d.vendor_id() == VID && d.product_id() == PID && d.usage_page() == 0xFFFF && d.usage() == usage
         })
-        .ok_or("Klavye bulunamadı. USB kablosunu kontrol et.")?
+        .ok_or(t("Klavye bulunamadı. USB kablosunu kontrol et.", "Keyboard not found. Check the USB cable."))?
         .open_device(api)
-        .map_err(|e| format!("Klavye açılamadı: {e}"))
+        .map_err(|e| format!("{}: {e}", t("Klavye açılamadı", "The keyboard could not be opened")))
 }
 
 /// Canlı basma derinliği bu kanaldan akar.
 pub fn open_live(api: &HidApi) -> Res<HidDevice> {
-    let hint = "Mac'te Sistem Ayarları > Gizlilik ve Güvenlik > Giriş İzleme bölümünden Kaisel'e izin ver.";
+    let hint = t(
+        "Mac'te Sistem Ayarları > Gizlilik ve Güvenlik > Giriş İzleme bölümünden Kaisel'e izin ver.",
+        "On a Mac, allow Kaisel in System Settings > Privacy & Security > Input Monitoring.",
+    );
     open_usage(api, 1).map_err(|e| if cfg!(target_os = "macos") { format!("{e} {hint}") } else { e })
 }
 
@@ -170,7 +174,7 @@ impl Device {
         let model = u32::from_le_bytes([r[1], r[2], r[3], r[4]]);
         let firmware = u16::from_le_bytes([r[7], r[8]]);
         if model != MODEL || firmware < MIN_FIRMWARE {
-            return Err(format!("Bu klavye desteklenmiyor (model {model}, sürüm {firmware:04x})."));
+            return Err(format!("{} (model {model}, firmware {firmware:04x}).", t("Bu klavye desteklenmiyor", "This keyboard is not supported")));
         }
         Ok(dev)
     }
@@ -178,7 +182,7 @@ impl Device {
     fn send(&self, p: &Packet) -> Res<()> {
         let mut buf = [0; 65];
         buf[1..].copy_from_slice(p);
-        self.0.send_feature_report(&buf).map_err(|e| format!("Klavyeye yazılamadı: {e}"))?;
+        self.0.send_feature_report(&buf).map_err(|e| format!("{}: {e}", t("Klavyeye yazılamadı", "Could not write to the keyboard")))?;
         sleep(GAP);
         Ok(())
     }
@@ -187,12 +191,12 @@ impl Device {
         for _ in 0..3 {
             self.send(&packet(head, &[], 7))?;
             let mut buf = [0; 65];
-            self.0.get_feature_report(&mut buf).map_err(|e| format!("Klavye okunamadı: {e}"))?;
+            self.0.get_feature_report(&mut buf).map_err(|e| format!("{}: {e}", t("Klavye okunamadı", "Could not read the keyboard")))?;
             if !echo || buf[1] == head[0] {
                 return Ok(buf[1..].try_into().unwrap());
             }
         }
-        Err("Klavye yanıt vermedi.".into())
+        Err(t("Klavye yanıt vermedi.", "The keyboard did not answer.").into())
     }
 
     fn column(&self, op: u8, pages: u8) -> Res<Vec<u8>> {
@@ -256,7 +260,10 @@ impl Device {
         target.check()?;
         let now = self.read()?;
         if now.profile != target.profile {
-            return Err("Klavyenin profili değişmiş; hiçbir şey yazılmadı. Profili yeniden seç.".into());
+            return Err(t(
+                "Klavyenin profili değişmiş; hiçbir şey yazılmadı. Profili yeniden seç.",
+                "The keyboard is on another profile now; nothing was written. Pick the profile again.",
+            ).into());
         }
         backup(&now)?;
         for p in key_packets(&now.keys, &target.keys) {
@@ -278,21 +285,24 @@ impl Device {
         let after = self.read()?;
         let same_keys = crate::layout::KEYS.iter().all(|k| after.keys[k.slot] == target.keys[k.slot]);
         if !same_keys || after.light != target.light || after.picture != target.picture {
-            return Err("Klavye bazı ayarları kabul etmedi. Yedeğe dönebilirsin.".into());
+            return Err(t(
+                "Klavye bazı ayarları kabul etmedi. Yedeğe dönebilirsin.",
+                "The keyboard did not accept some settings. You can restore the backup.",
+            ).into());
         }
         Ok(after)
     }
 
     pub fn restore(&self) -> Res<State> {
         let path = backup_path(self.profile()?)?;
-        let text = fs::read_to_string(&path).map_err(|_| "Bu profil için henüz yedek yok.".to_string())?;
-        let state: State = serde_json::from_str(&text).map_err(|e| format!("Yedek dosyası bozuk: {e}"))?;
+        let text = fs::read_to_string(&path).map_err(|_| t("Bu profil için henüz yedek yok.", "There is no backup for this profile yet.").to_string())?;
+        let state: State = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", t("Yedek dosyası bozuk", "The backup file is damaged")))?;
         self.apply(&state)
     }
 }
 
 pub fn backup_path(profile: u8) -> Res<PathBuf> {
-    let home = std::env::home_dir().ok_or("Kullanıcı klasörü bulunamadı.")?;
+    let home = std::env::home_dir().ok_or(t("Kullanıcı klasörü bulunamadı.", "The home folder was not found."))?;
     Ok(home.join("Kaisel Yedekleri").join(format!("profil-{}.json", profile + 1)))
 }
 
@@ -302,7 +312,7 @@ fn backup(state: &State) -> Res<()> {
     if path.exists() {
         return Ok(());
     }
-    let fail = |e: std::io::Error| format!("Yedek alınamadı, hiçbir şey yazılmadı: {e}");
+    let fail = |e: std::io::Error| format!("{}: {e}", t("Yedek alınamadı, hiçbir şey yazılmadı", "The backup failed, nothing was written"));
     fs::create_dir_all(path.parent().unwrap()).map_err(fail)?;
     let tmp = path.with_extension("tmp"); // yarım kalan yazma geçerli yedek sayılmasın
     fs::write(&tmp, serde_json::to_string_pretty(state).unwrap()).map_err(fail)?;

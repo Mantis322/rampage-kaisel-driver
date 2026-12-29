@@ -8,6 +8,7 @@ eframe = "0.38"
 hidapi = { version = "2.6", features = ["macos-shared-device"] } # Mac'te klavyeyi sistemden koparma
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sys-locale = "0.3"
 
 [profile.release]
 strip = true

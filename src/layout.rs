@@ -1,4 +1,6 @@
 //! Türkçe Q, 69 tuş (68 + ISO "<" tuşu). Birim: bir standart tuş genişliği.
+use crate::lang::t;
+
 pub struct KeyCap {
     pub slot: usize,
     pub label: &'static str,
@@ -6,6 +8,12 @@ pub struct KeyCap {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+}
+
+impl KeyCap {
+    pub fn name(&self) -> &'static str {
+        if self.slot == 41 { t("Boşluk", "Space") } else { self.label }
+    }
 }
 
 const fn k(slot: usize, label: &'static str, x: f32, y: f32, w: f32) -> KeyCap {

@@ -1,4 +1,5 @@
 //! Bilgisayar açılınca başlama ve tek pencere.
+use crate::lang::t;
 use eframe::egui::{Context, ViewportCommand, ViewportId};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -10,9 +11,9 @@ const DOOR: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOS
 const HELLO: &[u8; 6] = b"KAISEL";
 
 #[cfg(not(windows))]
-pub use mac::{enabled, first_run, set};
+pub use mac::{enabled, first_run, save_language, saved_language, set};
 #[cfg(windows)]
-pub use win::{enabled, set};
+pub use win::{enabled, save_language, saved_language, set};
 
 pub fn door() -> Option<TcpListener> {
     TcpListener::bind(DOOR).ok()
@@ -59,6 +60,7 @@ fn serve(door: TcpListener, show: impl Fn() + Send + 'static) {
 
 #[cfg(windows)]
 mod win {
+    use super::t;
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
@@ -66,11 +68,21 @@ mod win {
     const RUN: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
     /// Görev Yöneticisi'nden kapatılınca Windows buraya 03 ile başlayan bir değer koyar.
     const APPROVED: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+    /// Kurulum sihirbazı da seçilen dili buraya yazar.
+    const SETTINGS: &str = r"HKCU\Software\Kaisel";
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     fn reg(args: &[&str]) -> Option<String> {
         let out = Command::new("reg").args(args).creation_flags(CREATE_NO_WINDOW).output().ok()?;
         out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    pub fn saved_language() -> Option<String> {
+        reg(&["query", SETTINGS, "/v", "Language"])?.split_whitespace().last().map(Into::into)
+    }
+
+    pub fn save_language(lang: &str) -> Option<()> {
+        reg(&["add", SETTINGS, "/v", "Language", "/t", "REG_SZ", "/d", lang, "/f"]).map(|_| ())
     }
 
     pub fn enabled() -> bool {
@@ -87,7 +99,7 @@ mod win {
         } else {
             reg(&["delete", RUN, "/v", "Kaisel", "/f"])
         };
-        done.map(|_| ()).ok_or("Windows başlangıç ayarı değiştirilemedi.".into())
+        done.map(|_| ()).ok_or(t("Windows başlangıç ayarı değiştirilemedi.", "The Windows startup setting could not be changed.").into())
     }
 }
 
@@ -95,10 +107,24 @@ mod win {
 #[cfg(any(not(windows), test))]
 #[cfg_attr(windows, allow(dead_code))]
 mod mac {
-    use std::{fs, path::PathBuf};
+    use super::t;
+    use std::{fs, path::PathBuf, process::Command};
 
     fn file() -> Option<PathBuf> {
         Some(std::env::home_dir()?.join("Library/LaunchAgents/local.kaisel.app.plist"))
+    }
+
+    fn defaults(args: &[&str]) -> Option<String> {
+        let out = Command::new("defaults").args(args).output().ok()?;
+        out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+    }
+
+    pub fn saved_language() -> Option<String> {
+        defaults(&["read", "local.kaisel.app", "Language"])
+    }
+
+    pub fn save_language(lang: &str) -> Option<()> {
+        defaults(&["write", "local.kaisel.app", "Language", lang]).map(|_| ())
     }
 
     pub fn enabled() -> bool {
@@ -107,8 +133,8 @@ mod mac {
 
     /// Kapatınca dosya silinmez, `false` yazılır; yoksa sonraki açılış ilk açılış sanılır.
     pub fn set(on: bool) -> Result<(), String> {
-        let fail = |e: std::io::Error| format!("Açılışta başlama ayarı değiştirilemedi: {e}");
-        let file = file().ok_or("Kullanıcı klasörü bulunamadı.")?;
+        let fail = |e: std::io::Error| format!("{}: {e}", t("Açılışta başlama ayarı değiştirilemedi", "The startup setting could not be changed"));
+        let file = file().ok_or(t("Kullanıcı klasörü bulunamadı.", "The home folder was not found."))?;
         let exe = std::env::current_exe().map_err(fail)?;
         fs::create_dir_all(file.parent().unwrap()).map_err(fail)?;
         fs::write(file, plist(&exe.to_string_lossy(), on)).map_err(fail)

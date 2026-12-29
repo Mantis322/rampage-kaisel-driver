@@ -1,11 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod hid;
+mod lang;
 mod layout;
 mod startup;
 mod worker;
 
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use hid::{Key, Light, PICTURE_MODE, PICTURE_SLOT, RAPID_TRIGGER, SLOTS, State, UNITS_PER_MM};
+use lang::t;
 use layout::{KEYS, KeyCap};
 use std::collections::BTreeSet;
 use worker::{Cmd, Msg, Worker};
@@ -26,22 +28,30 @@ const SOLID: u8 = 8;
 const PRESETS: [[u8; 3]; 7] =
     [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 88, 0], [119, 0, 255], [255, 255, 0], [255, 255, 255]];
 
-type Directions = &'static [&'static str];
+/// Türkçe ve İngilizce adı.
+type Name = (&'static str, &'static str);
 #[rustfmt::skip]
-const EFFECTS: &[(u8, &str, Directions)] = &[
-    (0, "Kapalı", &[]), (1, "Sabit renk", &[]), (PICTURE_MODE, "Tuş tuş renk", &[]), (2, "Nefes", &[]),
-    (3, "Neon", &[]), (4, "Dalga", &["Sağa", "Sola", "Aşağı", "Yukarı"]), (5, "Halka", &[]),
-    (6, "Yağmur damlası", &[]), (7, "Yılan", &["Zikzak", "Döngü"]), (8, "Basınca yan", &[]),
-    (19, "Basınca sön", &[]), (9, "Birleşme", &[]), (10, "Sinüs dalgası", &[]),
-    (11, "Kaleydoskop", &["Dışa", "İçe"]), (12, "Çizgi dalga", &[]), (14, "Lazer", &[]),
-    (15, "Dairesel dalga", &["Sola dönen", "Sağa dönen"]), (16, "Gökkuşağı", &[]), (17, "Yağmur", &[]),
-    (18, "Meteor", &[]), (23, "Tren", &[]), (24, "Havai fişek", &["Sağa", "Sola"]),
+const EFFECTS: &[(u8, Name, &[Name])] = &[
+    (0, ("Kapalı", "Off"), &[]), (1, ("Sabit renk", "Solid color"), &[]),
+    (PICTURE_MODE, ("Tuş tuş renk", "Color per key"), &[]), (2, ("Nefes", "Breathing"), &[]),
+    (3, ("Neon", "Neon"), &[]),
+    (4, ("Dalga", "Wave"), &[RIGHT, LEFT, ("Aşağı", "Down"), ("Yukarı", "Up")]), (5, ("Halka", "Ripple"), &[]),
+    (6, ("Yağmur damlası", "Raindrops"), &[]), (7, ("Yılan", "Snake"), &[("Zikzak", "Zigzag"), ("Döngü", "Loop")]),
+    (8, ("Basınca yan", "Light on press"), &[]), (19, ("Basınca sön", "Dim on press"), &[]),
+    (9, ("Birleşme", "Converge"), &[]), (10, ("Sinüs dalgası", "Sine wave"), &[]),
+    (11, ("Kaleydoskop", "Kaleidoscope"), &[("Dışa", "Outward"), ("İçe", "Inward")]),
+    (12, ("Çizgi dalga", "Line wave"), &[]), (14, ("Lazer", "Laser"), &[]),
+    (15, ("Dairesel dalga", "Circular wave"), &[("Sola dönen", "Turning left"), ("Sağa dönen", "Turning right")]),
+    (16, ("Gökkuşağı", "Rainbow"), &[]), (17, ("Yağmur", "Rain"), &[]), (18, ("Meteor", "Meteor"), &[]),
+    (23, ("Tren", "Train"), &[]), (24, ("Havai fişek", "Fireworks"), &[RIGHT, LEFT]),
 ];
+const RIGHT: Name = ("Sağa", "Right");
+const LEFT: Name = ("Sola", "Left");
 
-const GROUPS: &[(&str, &[usize])] = &[
-    ("WASD", &[14, 9, 15, 21]),
-    ("Oklar", &[82, 77, 83, 89]),
-    ("Sayılar", &[7, 13, 19, 25, 31, 37, 43, 49, 55, 61]),
+const GROUPS: &[(Name, &[usize])] = &[
+    (("WASD", "WASD"), &[14, 9, 15, 21]),
+    (("Oklar", "Arrows"), &[82, 77, 83, 89]),
+    (("Sayılar", "Numbers"), &[7, 13, 19, 25, 31, 37, 43, 49, 55, 61]),
 ];
 
 #[derive(PartialEq, Clone, Copy)]
@@ -74,6 +84,7 @@ fn main() -> eframe::Result {
     if door.is_none() && startup::show_other() {
         return Ok(());
     }
+    lang::load();
     #[cfg(target_os = "macos")]
     startup::first_run();
     let icon = eframe::icon_data::from_png_bytes(include_bytes!("../packaging/kaisel.png")).unwrap();
@@ -145,9 +156,13 @@ fn style(ctx: &egui::Context) {
     });
 }
 
-/// 400 -> "2,00"
+/// 400 -> "2,00", İngilizcede "2.00"
 fn mm(units: u16) -> String {
-    format!("{:.2}", units as f32 / UNITS_PER_MM).replace('.', ",")
+    decimal(mm_f(units).into())
+}
+
+fn decimal(v: f64) -> String {
+    format!("{v:.2}").replace('.', t(",", "."))
 }
 
 fn rgb([r, g, b]: [u8; 3]) -> Color32 {
@@ -186,7 +201,7 @@ impl App {
             worker: Worker::start(ctx.clone()),
             base: None,
             draft: None,
-            offline: "Klavye aranıyor…".into(),
+            offline: t("Klavye aranıyor…", "Looking for the keyboard…").into(),
             note: None,
             busy: false,
             tab: Tab::Keys,
@@ -258,34 +273,34 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(RichText::new("Kaisel").heading().strong());
             ui.add_space(16.0);
-            ui.selectable_value(&mut self.tab, Tab::Keys, "Tuşlar");
-            ui.selectable_value(&mut self.tab, Tab::Light, "Işık");
+            ui.selectable_value(&mut self.tab, Tab::Keys, t("Tuşlar", "Keys"));
+            ui.selectable_value(&mut self.tab, Tab::Light, t("Işık", "Lighting"));
             let (Some(base), Some(draft)) = (&self.base, &self.draft) else { return };
             let (dirty, active, target) = (base != draft, base.profile, draft.clone());
             ui.add_space(16.0);
-            ui.label(RichText::new("Profil").color(MUTED));
+            ui.label(RichText::new(t("Profil", "Profile")).color(MUTED));
             for p in 0..3 {
                 let b = ui
                     .add_enabled(!dirty && !self.busy, egui::Button::selectable(p == active, (p + 1).to_string()))
-                    .on_disabled_hover_text("Önce değişiklikleri uygula veya vazgeç.");
+                    .on_disabled_hover_text(t("Önce değişiklikleri uygula veya vazgeç.", "Apply or discard your changes first."));
                 if b.clicked() && p != active {
                     self.command(Cmd::Profile(p));
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let ready = dirty && !self.busy;
-                let label = RichText::new("Uygula").strong().color(if ready { DESK } else { MUTED });
+                let label = RichText::new(t("Uygula", "Apply")).strong().color(if ready { DESK } else { MUTED });
                 let fill = if ready { YELLOW } else { CAP_DARK };
                 if ui.add_enabled(ready, egui::Button::new(label).fill(fill)).clicked() {
                     self.command(Cmd::Apply(target));
                 }
-                if ui.add_enabled(ready, egui::Button::new("Vazgeç")).clicked() {
+                if ui.add_enabled(ready, egui::Button::new(t("Vazgeç", "Discard"))).clicked() {
                     self.draft = self.base.clone();
                 }
                 let has_backup = hid::backup_path(active).is_ok_and(|p| p.exists());
                 let b = ui
-                    .add_enabled(has_backup && !self.busy, egui::Button::new("Yedeğe dön"))
-                    .on_disabled_hover_text("Yedek, bu profile ilk kez yazarken alınır.");
+                    .add_enabled(has_backup && !self.busy, egui::Button::new(t("Yedeğe dön", "Restore backup")))
+                    .on_disabled_hover_text(t("Yedek, bu profile ilk kez yazarken alınır.", "A backup is made the first time this profile is written."));
                 if b.clicked() {
                     self.confirm_restore = true;
                 }
@@ -299,27 +314,38 @@ impl App {
     fn footer(&mut self, ui: &mut Ui) {
         let (text, color) = match (&self.note, &self.base, &self.draft) {
             (_, None, _) => (self.offline.clone(), RED),
-            _ if self.busy => ("Klavyeyle konuşuluyor. Kabloyu çıkarma.".into(), INK),
+            _ if self.busy => (t("Klavyeyle konuşuluyor. Kabloyu çıkarma.", "Talking to the keyboard. Do not unplug it.").into(), INK),
             (_, Some(b), Some(d)) if b != d => {
                 let n = KEYS.iter().filter(|k| b.keys[k.slot] != d.keys[k.slot]).count();
                 let light = b.light != d.light || b.picture != d.picture;
                 let what = match (n, light) {
-                    (0, _) => "Işık ayarı değişti".to_string(),
-                    (n, false) => format!("{n} tuş değişti"),
-                    (n, true) => format!("{n} tuş ve ışık ayarı değişti"),
+                    (0, _) => t("Işık ayarı değişti", "Lighting changed").to_string(),
+                    (1, false) => t("1 tuş değişti", "1 key changed").to_string(),
+                    (1, true) => t("1 tuş ve ışık ayarı değişti", "1 key and the lighting changed").to_string(),
+                    (n, false) => format!("{n} {}", t("tuş değişti", "keys changed")),
+                    (n, true) => format!("{n} {}", t("tuş ve ışık ayarı değişti", "keys and the lighting changed")),
                 };
                 let error = self.note.iter().find(|n| !n.1).map(|n| format!("{} ", n.0));
                 let color = if error.is_some() { RED } else { YELLOW };
-                (format!("{}{what}, henüz klavyeye yazılmadı.", error.unwrap_or_default()), color)
+                let pending = t("henüz klavyeye yazılmadı.", "not written to the keyboard yet.");
+                (format!("{}{what}, {pending}", error.unwrap_or_default()), color)
             }
             (Some((t, ok)), ..) => (t.clone(), if *ok { INK } else { RED }),
-            _ => ("Klavye bağlı.".into(), MUTED),
+            _ => (t("Klavye bağlı.", "Keyboard connected.").into(), MUTED),
         };
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                for (name, english) in [("English", true), ("Türkçe", false)] {
+                    let current = lang::english() == english;
+                    if ui.selectable_label(current, name).clicked() && !current {
+                        // Eski dilde kalmış bildirim silinir.
+                        self.note = lang::choose(english).err().map(|e| (e, false));
+                    }
+                }
+                ui.add_space(8.0);
                 let r = ui
-                    .checkbox(&mut self.autostart, "Bilgisayar açılınca başlat")
-                    .on_hover_text("Kaisel oturum açılınca simge durumunda başlar.");
+                    .checkbox(&mut self.autostart, t("Bilgisayar açılınca başlat", "Start with the computer"))
+                    .on_hover_text(t("Kaisel oturum açılınca simge durumunda başlar.", "Kaisel starts minimized when you sign in."));
                 if r.changed()
                     && let Err(e) = startup::set(self.autostart)
                 {
@@ -364,7 +390,7 @@ impl App {
             let rect = Rect::from_min_size(min, vec2(k.w, k.h) * unit).shrink(2.5);
             let r = ui.interact(rect, ui.scope_id().with(k.slot), Sense::click());
             let on = self.selected.contains(&k.slot);
-            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, k.label));
+            r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, k.name()));
             if r.clicked() {
                 if !add {
                     let only = on && self.selected.len() == 1;
@@ -396,32 +422,39 @@ impl App {
 
     fn selection_bar(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Tümü").clicked() {
+            if ui.button(t("Tümü", "All")).clicked() {
                 self.selected = KEYS.iter().map(|k| k.slot).collect();
             }
             for (name, slots) in GROUPS {
-                if ui.button(*name).clicked() {
+                if ui.button(t(name.0, name.1)).clicked() {
                     self.selected = slots.iter().copied().collect();
                 }
             }
-            if ui.add_enabled(!self.selected.is_empty(), egui::Button::new("Seçimi kaldır")).clicked() {
+            if ui.add_enabled(!self.selected.is_empty(), egui::Button::new(t("Seçimi kaldır", "Clear selection"))).clicked() {
                 self.selected.clear();
             }
             ui.add_space(8.0);
             let text = match self.selected.len() {
-                0 => "Ayarlamak için tuş seç. Sürükleyerek veya Ctrl ile birden fazla seçebilirsin.".into(),
+                0 => t(
+                    "Ayarlamak için tuş seç. Sürükleyerek veya Ctrl ile birden fazla seçebilirsin.",
+                    "Pick a key to set it up. Drag or hold Ctrl to pick several.",
+                )
+                .into(),
                 1 => {
                     let slot = self.selected.first().unwrap();
-                    format!("{} seçili", KEYS.iter().find(|k| k.slot == *slot).unwrap().label)
+                    format!("{} {}", KEYS.iter().find(|k| k.slot == *slot).unwrap().name(), t("seçili", "selected"))
                 }
-                n => format!("{n} tuş seçili"),
+                n => format!("{n} {}", t("tuş seçili", "keys selected")),
             };
             ui.label(RichText::new(text).color(MUTED));
             if self.tab == Tab::Keys {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let r = ui
-                        .add_enabled(!self.busy, egui::Checkbox::new(&mut self.live, "Canlı test"))
-                        .on_hover_text("Tuşlara bastıkça derinliği gösterir. Açıkken bu pencereye yazı yazılmaz.");
+                        .add_enabled(!self.busy, egui::Checkbox::new(&mut self.live, t("Canlı test", "Live test")))
+                        .on_hover_text(t(
+                            "Tuşlara bastıkça derinliği gösterir. Açıkken bu pencereye yazı yazılmaz.",
+                            "Shows the depth as you press keys. While it is on, you cannot type in this window.",
+                        ));
                     if r.changed() {
                         self.depth = [0; SLOTS];
                         self.last_pressed = None;
@@ -442,21 +475,24 @@ impl App {
                 ui.add_enabled_ui(!sel.is_empty() && !self.busy, |ui| {
                     let first = draft.keys[sel.first().copied().unwrap_or(KEYS[0].slot)];
                     let mixed = |f: fn(&Key) -> u16| sel.iter().any(|s| f(&draft.keys[*s]) != f(&first));
-                    let press = depth_row(ui, "Basma noktası", first.press, 0.1..=3.4, mixed(|k| k.press));
-                    let lift = depth_row(ui, "Bırakma noktası", first.lift, 0.1..=mm_f(first.press), mixed(|k| k.lift));
-                    let dead = depth_row(ui, "Alt ölü bölge", first.dead, 0.0..=1.0, mixed(|k| k.dead));
+                    let press = depth_row(ui, t("Basma noktası", "Press point"), first.press, 0.1..=3.4, mixed(|k| k.press));
+                    let lift = depth_row(ui, t("Bırakma noktası", "Release point"), first.lift, 0.1..=mm_f(first.press), mixed(|k| k.lift));
+                    let dead = depth_row(ui, t("Alt ölü bölge", "Bottom dead zone"), first.dead, 0.0..=1.0, mixed(|k| k.dead));
                     ui.add_space(6.0);
                     let mut rapid = first.rapid();
-                    let label = if mixed(|k| k.rapid() as u16) { "Rapid Trigger (karışık)" } else { "Rapid Trigger" };
+                    let label = if mixed(|k| k.rapid() as u16) { t("Rapid Trigger (karışık)", "Rapid Trigger (mixed)") } else { "Rapid Trigger" };
                     let rapid_changed = ui
                         .checkbox(&mut rapid, label)
-                        .on_hover_text("Tuş, sabit noktayı beklemeden yön değiştirince basılır veya bırakılır.")
+                        .on_hover_text(t(
+                            "Tuş, sabit noktayı beklemeden yön değiştirince basılır veya bırakılır.",
+                            "The key presses or releases as soon as it changes direction, without waiting for a fixed point.",
+                        ))
                         .changed();
                     let (rt_press, rt_lift) = ui
                         .add_enabled_ui(rapid, |ui| {
                             (
-                                depth_row(ui, "Basış hassasiyeti", first.rt_press, 0.01..=2.0, mixed(|k| k.rt_press)),
-                                depth_row(ui, "Bırakış hassasiyeti", first.rt_lift, 0.01..=2.0, mixed(|k| k.rt_lift)),
+                                depth_row(ui, t("Basış hassasiyeti", "Press sensitivity"), first.rt_press, 0.01..=2.0, mixed(|k| k.rt_press)),
+                                depth_row(ui, t("Bırakış hassasiyeti", "Release sensitivity"), first.rt_lift, 0.01..=2.0, mixed(|k| k.rt_lift)),
                             )
                         })
                         .inner;
@@ -477,7 +513,7 @@ impl App {
                     }
                 });
             });
-            let label = KEYS.iter().find(|k| k.slot == shown).unwrap().label;
+            let label = KEYS.iter().find(|k| k.slot == shown).unwrap().name();
             gauge(ui, label, &draft.keys[shown], self.live.then_some(self.depth[shown]));
         });
     }
@@ -490,14 +526,14 @@ impl App {
         let effect = EFFECTS.iter().find(|e| e.0 == mode);
         ui.add_enabled_ui(!self.busy, |ui| {
             ui.horizontal(|ui| {
-                row_name(ui, "Efekt");
+                row_name(ui, t("Efekt", "Effect"));
                 egui::ComboBox::from_id_salt("effect")
                     .width(220.0)
                     .height(420.0)
-                    .selected_text(effect.map_or("Bilinmeyen efekt", |e| e.1))
+                    .selected_text(effect.map_or(t("Bilinmeyen efekt", "Unknown effect"), |e| t(e.1.0, e.1.1)))
                     .show_ui(ui, |ui| {
                         for (id, name, _) in EFFECTS {
-                            ui.selectable_value(&mut mode, *id, *name);
+                            ui.selectable_value(&mut mode, *id, t(name.0, name.1));
                         }
                     });
             });
@@ -509,22 +545,22 @@ impl App {
             }
             if mode != 0 {
                 ui.horizontal(|ui| {
-                    row_name(ui, "Parlaklık");
+                    row_name(ui, t("Parlaklık", "Brightness"));
                     ui.add(egui::Slider::new(&mut brightness, 0..=4));
                 });
             }
             if mode == PICTURE_MODE {
                 ui.horizontal(|ui| {
-                    row_name(ui, "Tuş rengi");
+                    row_name(ui, t("Tuş rengi", "Key color"));
                     let picked = ui.color_edit_button_srgb(&mut self.paint).changed();
                     let some = !self.selected.is_empty();
-                    let paint = ui.add_enabled(some, egui::Button::new("Seçili tuşları boya")).clicked();
+                    let paint = ui.add_enabled(some, egui::Button::new(t("Seçili tuşları boya", "Color selected keys"))).clicked();
                     if paint || picked {
                         for s in &self.selected {
                             draft.picture[*s] = self.paint;
                         }
                     }
-                    if ui.add_enabled(some, egui::Button::new("Seçilenleri söndür")).clicked() {
+                    if ui.add_enabled(some, egui::Button::new(t("Seçilenleri söndür", "Turn selected keys off"))).clicked() {
                         for s in &self.selected {
                             draft.picture[*s] = [0; 3];
                         }
@@ -533,21 +569,21 @@ impl App {
             } else if mode != 0 {
                 if mode != 1 {
                     ui.horizontal(|ui| {
-                        row_name(ui, "Hız");
+                        row_name(ui, t("Hız", "Speed"));
                         ui.add(egui::Slider::new(&mut speed, 0..=4));
                     });
                 }
                 ui.horizontal(|ui| {
-                    row_name(ui, "Renk");
+                    row_name(ui, t("Renk", "Color"));
                     ui.add_enabled_ui(!rainbow, |ui| ui.color_edit_button_srgb(&mut color));
-                    ui.checkbox(&mut rainbow, "Çok renkli");
+                    ui.checkbox(&mut rainbow, t("Çok renkli", "Multicolor"));
                 });
                 let directions = EFFECTS.iter().find(|e| e.0 == mode).map_or(&[][..], |e| e.2);
                 if !directions.is_empty() {
                     ui.horizontal(|ui| {
-                        row_name(ui, "Yön");
+                        row_name(ui, t("Yön", "Direction"));
                         for (i, name) in directions.iter().enumerate() {
-                            ui.selectable_value(&mut direction, i as u8, *name);
+                            ui.selectable_value(&mut direction, i as u8, t(name.0, name.1));
                         }
                     });
                 }
@@ -571,14 +607,17 @@ impl App {
         }
         let modal = egui::Modal::new(egui::Id::unique("restore")).show(ctx, |ui| {
             ui.set_width(400.0);
-            ui.heading("Yedeğe dönülsün mü?");
-            ui.label("Bu profildeki tuş ayarları ve ışıklar, uygulamanın ilk yazmasından önceki hâline döner. Şimdiki ayarlar silinir.");
+            ui.heading(t("Yedeğe dönülsün mü?", "Restore the backup?"));
+            ui.label(t(
+                "Bu profildeki tuş ayarları ve ışıklar, uygulamanın ilk yazmasından önceki hâline döner. Şimdiki ayarlar silinir.",
+                "The keys and lighting of this profile go back to how they were before the app first wrote to it. The current settings are lost.",
+            ));
             ui.horizontal(|ui| {
-                if ui.button("Yedeğe dön").clicked() {
+                if ui.button(t("Yedeğe dön", "Restore backup")).clicked() {
                     self.confirm_restore = false;
                     self.command(Cmd::Restore);
                 }
-                if ui.button("Vazgeç").clicked() {
+                if ui.button(t("Vazgeç", "Cancel")).clicked() {
                     self.confirm_restore = false;
                 }
             });
@@ -610,11 +649,11 @@ fn depth_row(ui: &mut Ui, name: &str, units: u16, range: std::ops::RangeInclusiv
         let slider = egui::Slider::new(&mut v, range)
             .step_by(0.01)
             .suffix(" mm")
-            .custom_formatter(|v, _| format!("{v:.2}").replace('.', ","))
+            .custom_formatter(|v, _| decimal(v))
             .custom_parser(|s| s.trim().trim_end_matches("mm").trim().replace(',', ".").parse().ok());
         let changed = ui.add(slider).labelled_by(label.id).changed();
         if mixed {
-            ui.label(RichText::new("karışık").color(MUTED));
+            ui.label(RichText::new(t("karışık", "mixed")).color(MUTED));
         }
         changed.then(|| (v * UNITS_PER_MM).round() as u16)
     })
@@ -654,7 +693,7 @@ fn draw_key(ui: &Ui, rect: Rect, k: &KeyCap, key: &Key, on: bool, hover: bool, d
         }
         p.hline(rect.x_range(), at(key.press), Stroke::new(1.0, if on { DESK } else { YELLOW }));
     }
-    p.text(rect.min + vec2(8.0, 6.0), egui::Align2::LEFT_TOP, k.label, egui::FontId::proportional(15.0), ink);
+    p.text(rect.min + vec2(8.0, 6.0), egui::Align2::LEFT_TOP, k.name(), egui::FontId::proportional(15.0), ink);
     let value = mm(depth.filter(|d| *d > 0).unwrap_or(key.press));
     p.text(rect.left_bottom() + vec2(8.0, -6.0), egui::Align2::LEFT_BOTTOM, value, egui::FontId::proportional(13.0), sub);
     if key.rapid() {
@@ -678,7 +717,7 @@ fn draw_lit(ui: &Ui, rect: Rect, k: &KeyCap, s: &State, on: bool, hover: bool) {
         let strip = Rect::from_min_max(pos2(rect.left() + 8.0, rect.bottom() - 13.0), rect.max - vec2(8.0, 8.0));
         ui.painter().rect_filled(strip, 2.0, c);
     }
-    ui.painter().text(rect.min + vec2(8.0, 6.0), egui::Align2::LEFT_TOP, k.label, egui::FontId::proportional(15.0), text_on(fill));
+    ui.painter().text(rect.min + vec2(8.0, 6.0), egui::Align2::LEFT_TOP, k.name(), egui::FontId::proportional(15.0), text_on(fill));
 }
 
 /// Tuş yolunun yandan görünüşü: çizgiler ayarlar, dolgu anlık derinlik.
@@ -705,12 +744,12 @@ fn gauge(ui: &mut Ui, label: &str, key: &Key, depth: Option<u16>) {
         p.text(pos2(track.right() + 16.0, y(units) + offset), egui::Align2::LEFT_CENTER, text, font.clone(), INK);
     };
     if key.press == key.lift {
-        line(key.press, format!("Basma ve bırakma {}", mm(key.press)), 0.0);
+        line(key.press, format!("{} {}", t("Basma ve bırakma", "Press and release"), mm(key.press)), 0.0);
     } else {
         // Yazılar üst üste binmesin
         let push = (16.0 - (y(key.press) - y(key.lift))).max(0.0) / 2.0;
-        line(key.lift, format!("Bırakma {}", mm(key.lift)), -push);
-        line(key.press, format!("Basma {}", mm(key.press)), push);
+        line(key.lift, format!("{} {}", t("Bırakma", "Release"), mm(key.lift)), -push);
+        line(key.press, format!("{} {}", t("Basma", "Press"), mm(key.press)), push);
     }
 }
 

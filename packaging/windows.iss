@@ -20,18 +20,26 @@ Compression=lzma2
 SolidCompression=yes
 
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "tr"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[CustomMessages]
+en.AutoStart=Start Kaisel with the computer
+tr.AutoStart=Bilgisayar açılınca Kaisel'i başlat
+en.AutoStartGroup=Startup:
+tr.AutoStartGroup=Açılış:
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"
-
-Name: "autostart"; Description: "Bilgisayar açılınca Kaisel'i başlat"; GroupDescription: "Açılış:"
+Name: "autostart"; Description: "{cm:AutoStart}"; GroupDescription: "{cm:AutoStartGroup}"
 
 [Registry]
 ; src/startup.rs aynı değeri okur ve yazar.
 Root: HKCU; Subkey: "{#Run}"; ValueType: string; ValueName: "Kaisel"; ValueData: """{app}\kaisel.exe"" --minimized"; Tasks: autostart
 Root: HKCU; Subkey: "{#Run}"; ValueType: none; ValueName: "Kaisel"; Flags: deletevalue; Tasks: not autostart
 Root: HKCU; Subkey: "{#Run}"; ValueType: none; ValueName: "Kaisel"; Flags: uninsdeletevalue
+; Uygulama ilk açılışta sihirbazın diliyle gelir; uygulamada değiştirilmişse dokunulmaz.
+Root: HKCU; Subkey: "Software\Kaisel"; ValueType: string; ValueName: "Language"; ValueData: "{language}"; Flags: createvalueifdoesntexist uninsdeletekey
 
 [Files]
 Source: "..\target\release\kaisel.exe"; DestDir: "{app}"; Flags: ignoreversion

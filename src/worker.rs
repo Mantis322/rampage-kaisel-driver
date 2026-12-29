@@ -1,5 +1,6 @@
 //! Klavye konuşmaları bu iş parçacığında olur; arayüz hiç beklemez.
 use crate::hid::{self, Device, State};
+use crate::lang::t;
 use eframe::egui;
 use hidapi::HidApi;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,7 +71,7 @@ fn connect(api: &mut HidApi) -> Result<(Device, State), String> {
 fn run(cmds: Receiver<Cmd>, out: Out) {
     let mut api = match HidApi::new() {
         Ok(api) => api,
-        Err(e) => return out.send(Msg::Disconnected(format!("USB erişimi açılamadı: {e}"))),
+        Err(e) => return out.send(Msg::Disconnected(format!("{}: {e}", t("USB erişimi açılamadı", "USB access could not be opened")))),
     };
     loop {
         let (dev, mut state) = match connect(&mut api) {
@@ -127,9 +128,9 @@ fn session(
                 }
                 continue;
             }
-            Ok(Cmd::Apply(s)) => dev.apply(&s).map(|s| (s, "Ayarlar klavyeye yazıldı ve doğrulandı.")),
-            Ok(Cmd::Restore) => dev.restore().map(|s| (s, "İlk yedeğe dönüldü.")),
-            Ok(Cmd::Profile(p)) => dev.set_profile(p).and_then(|_| dev.read()).map(|s| (s, "Profil değişti.")),
+            Ok(Cmd::Apply(s)) => dev.apply(&s).map(|s| (s, t("Ayarlar klavyeye yazıldı ve doğrulandı.", "Settings written to the keyboard and verified."))),
+            Ok(Cmd::Restore) => dev.restore().map(|s| (s, t("İlk yedeğe dönüldü.", "The first backup was restored."))),
+            Ok(Cmd::Profile(p)) => dev.set_profile(p).and_then(|_| dev.read()).map(|s| (s, t("Profil değişti.", "Profile changed."))),
         };
         match result {
             Ok((s, note)) => {
