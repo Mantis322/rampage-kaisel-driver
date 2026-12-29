@@ -2,6 +2,8 @@
 mod hid;
 mod lang;
 mod layout;
+mod macro_page;
+mod macros;
 mod startup;
 mod worker;
 
@@ -58,6 +60,7 @@ const GROUPS: &[(Name, &[usize])] = &[
 enum Tab {
     Keys,
     Light,
+    Macro,
 }
 
 struct App {
@@ -74,6 +77,10 @@ struct App {
     last_pressed: Option<usize>,
     drag_from: Option<Pos2>,
     confirm_restore: bool,
+    macro_slot: usize,
+    macro_mode: u8,
+    same_delay: u16,
+    recording: Option<macros::Recording>,
     paint: [u8; 3],
     autostart: bool,
     minimize: bool,
@@ -211,6 +218,10 @@ impl App {
             last_pressed: None,
             drag_from: None,
             confirm_restore: false,
+            macro_slot: 0,
+            macro_mode: 0,
+            same_delay: 30,
+            recording: None,
             paint: [245, 197, 24],
             autostart: startup::enabled(),
             minimize: std::env::args().any(|a| a == startup::MINIMIZED),
@@ -252,7 +263,7 @@ impl App {
                 }
                 Msg::Disconnected(e) => {
                     self.offline = e;
-                    (self.base, self.draft) = (None, None);
+                    (self.base, self.draft, self.recording) = (None, None, None);
                     (self.busy, self.live, self.confirm_restore) = (false, false, false);
                     self.depth = [0; SLOTS];
                 }
@@ -271,10 +282,15 @@ impl App {
 
     fn header(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
+            // Kayıt sürerken başka yere geçilmesin.
+            if self.recording.is_some() {
+                ui.disable();
+            }
             ui.label(RichText::new("Kaisel").heading().strong());
             ui.add_space(16.0);
             ui.selectable_value(&mut self.tab, Tab::Keys, t("Tuşlar", "Keys"));
             ui.selectable_value(&mut self.tab, Tab::Light, t("Işık", "Lighting"));
+            ui.selectable_value(&mut self.tab, Tab::Macro, t("Makro", "Macros"));
             let (Some(base), Some(draft)) = (&self.base, &self.draft) else { return };
             let (dirty, active, target) = (base != draft, base.profile, draft.clone());
             ui.add_space(16.0);
@@ -297,12 +313,21 @@ impl App {
                 if ui.add_enabled(ready, egui::Button::new(t("Vazgeç", "Discard"))).clicked() {
                     self.draft = self.base.clone();
                 }
-                let has_backup = hid::backup_path(active).is_ok_and(|p| p.exists());
                 let b = ui
-                    .add_enabled(has_backup && !self.busy, egui::Button::new(t("Yedeğe dön", "Restore backup")))
+                    .add_enabled(has_backup(active, true) && !self.busy, egui::Button::new(t("Yedeğe dön", "Restore backup")))
                     .on_disabled_hover_text(t("Yedek, bu profile ilk kez yazarken alınır.", "A backup is made the first time this profile is written."));
                 if b.clicked() {
                     self.confirm_restore = true;
+                }
+                let b = ui
+                    .add_enabled(!dirty && !self.busy, egui::Button::new(t("Yedekle", "Back up")))
+                    .on_hover_text(t(
+                        "Bu profilin klavyedeki ayarlarını ve makroları saklar. Yedekle ile aldığın önceki yedeğin yerine geçer.",
+                        "Saves this profile's settings and the macros as they are on the keyboard. Replaces the last backup you made here.",
+                    ))
+                    .on_disabled_hover_text(t("Önce değişiklikleri uygula veya vazgeç.", "Apply or discard your changes first."));
+                if b.clicked() {
+                    self.command(Cmd::Backup);
                 }
                 if self.busy {
                     ui.spinner();
@@ -316,19 +341,11 @@ impl App {
             (_, None, _) => (self.offline.clone(), RED),
             _ if self.busy => (t("Klavyeyle konuşuluyor. Kabloyu çıkarma.", "Talking to the keyboard. Do not unplug it.").into(), INK),
             (_, Some(b), Some(d)) if b != d => {
-                let n = KEYS.iter().filter(|k| b.keys[k.slot] != d.keys[k.slot]).count();
-                let light = b.light != d.light || b.picture != d.picture;
-                let what = match (n, light) {
-                    (0, _) => t("Işık ayarı değişti", "Lighting changed").to_string(),
-                    (1, false) => t("1 tuş değişti", "1 key changed").to_string(),
-                    (1, true) => t("1 tuş ve ışık ayarı değişti", "1 key and the lighting changed").to_string(),
-                    (n, false) => format!("{n} {}", t("tuş değişti", "keys changed")),
-                    (n, true) => format!("{n} {}", t("tuş ve ışık ayarı değişti", "keys and the lighting changed")),
-                };
+                let what = changes(b, d);
                 let error = self.note.iter().find(|n| !n.1).map(|n| format!("{} ", n.0));
                 let color = if error.is_some() { RED } else { YELLOW };
                 let pending = t("henüz klavyeye yazılmadı.", "not written to the keyboard yet.");
-                (format!("{}{what}, {pending}", error.unwrap_or_default()), color)
+                (format!("{}{what} {}, {pending}", error.unwrap_or_default(), t("değişti", "changed")), color)
             }
             (Some((t, ok)), ..) => (t.clone(), if *ok { INK } else { RED }),
             _ => (t("Klavye bağlı.", "Keyboard connected.").into(), MUTED),
@@ -360,6 +377,7 @@ impl App {
     }
 
     fn keyboard(&mut self, ui: &mut Ui) {
+        let before = self.selected.clone();
         let Some(draft) = &self.draft else { return };
         let pad = 14.0;
         let unit = ((ui.available_width() - 2.0 * pad) / 16.0).min(68.0);
@@ -410,6 +428,7 @@ impl App {
             match self.tab {
                 Tab::Keys => draw_key(ui, rect, k, &draft.keys[k.slot], on, edge, self.live.then_some(self.depth[k.slot])),
                 Tab::Light => draw_lit(ui, rect, k, draft, on, edge),
+                Tab::Macro => macro_page::draw_bind(ui, rect, k, &draft.binds[k.slot], on, edge),
             }
         }
         if let Some(m) = marquee {
@@ -417,6 +436,9 @@ impl App {
         }
         if board.drag_stopped() || !ui.input(|i| i.pointer.primary_down()) {
             self.drag_from = None;
+        }
+        if self.selected != before {
+            self.show_bound_macro();
         }
     }
 
@@ -609,13 +631,19 @@ impl App {
             ui.set_width(400.0);
             ui.heading(t("Yedeğe dönülsün mü?", "Restore the backup?"));
             ui.label(t(
-                "Bu profildeki tuş ayarları ve ışıklar, uygulamanın ilk yazmasından önceki hâline döner. Şimdiki ayarlar silinir.",
-                "The keys and lighting of this profile go back to how they were before the app first wrote to it. The current settings are lost.",
+                "Bu profildeki tuş ayarları, atamalar ve ışıklar yedekteki hâline döner. Makrolar üç profilde ortaktır, onlar da döner. Şimdiki ayarlar silinir.",
+                "The keys, assignments and lighting of this profile go back to the backup. Macros are shared by all three profiles and go back too. The current settings are lost.",
             ));
+            let mine = has_backup(self.base.as_ref().map_or(0, |b| b.profile), false);
             ui.horizontal(|ui| {
-                if ui.button(t("Yedeğe dön", "Restore backup")).clicked() {
-                    self.confirm_restore = false;
-                    self.command(Cmd::Restore);
+                for (show, first, name, hint) in [
+                    (mine, false, t("Yedeğime dön", "Restore my backup"), t("Yedekle düğmesiyle aldığın son yedek", "The last backup you made with Back up")),
+                    (true, true, t("İlk hâle dön", "Restore the original"), t("Uygulama bu profile ilk kez yazmadan önceki ayarlar", "The settings from before the app first wrote to this profile")),
+                ] {
+                    if show && ui.button(name).on_hover_text(hint).clicked() {
+                        self.confirm_restore = false;
+                        self.command(Cmd::Restore(first));
+                    }
                 }
                 if ui.button(t("Vazgeç", "Cancel")).clicked() {
                     self.confirm_restore = false;
@@ -626,6 +654,23 @@ impl App {
             self.confirm_restore = false;
         }
     }
+}
+
+fn has_backup(profile: u8, first: bool) -> bool {
+    hid::backup_path(profile, first).is_ok_and(|p| p.exists())
+}
+
+/// "3 tuş, ışık ayarı ve 1 makro"
+fn changes(b: &State, d: &State) -> String {
+    let count = |n: usize, one: &str, many: &str| (n > 0).then(|| format!("{n} {}", if n == 1 { one } else { many }));
+    let keys = KEYS.iter().filter(|k| b.keys[k.slot] != d.keys[k.slot] || b.binds[k.slot] != d.binds[k.slot]).count();
+    let macros = b.macros.iter().zip(&d.macros).filter(|(b, d)| b != d).count();
+    let light = (b.light != d.light || b.picture != d.picture)
+        .then(|| if keys == 0 { t("Işık ayarı", "Lighting") } else { t("ışık ayarı", "the lighting") }.to_string());
+    let parts = [count(keys, t("tuş", "key"), t("tuş", "keys")), light, count(macros, t("makro", "macro"), t("makro", "macros"))];
+    let mut parts: Vec<String> = parts.into_iter().flatten().collect();
+    let last = parts.pop().unwrap_or_default();
+    if parts.is_empty() { last } else { format!("{} {} {last}", parts.join(", "), t("ve", "and")) }
 }
 
 fn mm_f(units: u16) -> f32 {
@@ -755,6 +800,12 @@ fn gauge(ui: &mut Ui, label: &str, key: &Key, depth: Option<u16>) {
 
 impl eframe::App for App {
     fn raw_input_hook(&mut self, _: &egui::Context, raw: &mut egui::RawInput) {
+        if let Some(rec) = &mut self.recording {
+            raw.events.iter().for_each(|e| rec.event(e));
+            raw.events.retain(|e| {
+                !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Copy | egui::Event::Cut | egui::Event::Paste(_) | egui::Event::PasteImage(_))
+            });
+        }
         // Canlı testte Boşluk veya Enter düğmelere basmasın.
         if self.live {
             raw.events.retain(|e| !matches!(e, egui::Event::Key { .. } | egui::Event::Text(_)));
@@ -779,13 +830,16 @@ impl eframe::App for App {
                 ui.centered_and_justified(|ui| ui.label(RichText::new(&self.offline).size(18.0).color(MUTED)));
                 return;
             }
-            self.keyboard(ui);
-            ui.add_space(6.0);
-            self.selection_bar(ui);
+            ui.add_enabled_ui(self.recording.is_none(), |ui| {
+                self.keyboard(ui);
+                ui.add_space(6.0);
+                self.selection_bar(ui);
+            });
             ui.add_space(6.0);
             match self.tab {
                 Tab::Keys => self.key_panel(ui),
                 Tab::Light => self.light_panel(ui),
+                Tab::Macro => self.macro_panel(ui),
             }
         });
         self.restore_dialog(&ui.ctx().clone());
@@ -808,6 +862,27 @@ mod tests {
         k.lift = 150;
         set_press(&mut k, 300);
         assert_eq!((k.press, k.lift), (300, 150));
+    }
+
+    #[test]
+    fn pending_changes_are_named() {
+        let light = Light { mode: 1, slowness: 0, brightness: 4, option: 8, rgb: [0; 3] };
+        let b = State {
+            profile: 0,
+            keys: vec![Key::default(); SLOTS],
+            light,
+            picture: vec![[0; 3]; SLOTS],
+            binds: vec![[0; 4]; SLOTS],
+            macros: vec![vec![]; macros::MACROS],
+        };
+        let mut d = b.clone();
+        d.light.mode = 2;
+        assert_eq!(changes(&b, &d), "Işık ayarı");
+        d.keys[1].press = 5;
+        d.binds[7] = [9, 0, 0, 0];
+        assert_eq!(changes(&b, &d), "2 tuş ve ışık ayarı");
+        d.macros[0] = vec![1];
+        assert_eq!(changes(&b, &d), "2 tuş, ışık ayarı ve 1 makro");
     }
 
     #[test]

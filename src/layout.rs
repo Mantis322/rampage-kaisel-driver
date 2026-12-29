@@ -44,6 +44,22 @@ pub const KEYS: &[KeyCap] = &[
     k(71, "Ctrl", 12., 4., 1.), k(77, "←", 13., 4., 1.), k(83, "↓", 14., 4., 1.), k(89, "→", 15., 4., 1.),
 ];
 
+/// Yuva sırasıyla tuşların fabrika kodları (USB HID); Fn'in ve boş yuvaların kodu yoktur.
+#[rustfmt::skip]
+pub const USAGES: [u8; 90] = [
+    0, 41, 43, 57, 225, 224, 0, 30, 20, 4, 100, 227, 0, 31, 26, 22, 29, 226,
+    0, 32, 8, 7, 27, 0, 0, 33, 21, 9, 6, 0, 0, 34, 23, 10, 25, 0,
+    0, 35, 28, 11, 5, 44, 0, 36, 24, 13, 17, 0, 0, 37, 12, 14, 16, 0,
+    0, 38, 18, 15, 54, 230, 0, 39, 19, 51, 55, 0, 0, 45, 47, 52, 56, 228,
+    0, 46, 48, 50, 229, 80, 0, 42, 0, 40, 82, 81, 0, 76, 75, 78, 77, 79,
+];
+pub const FN: usize = 65;
+
+/// Atama kaldırılınca tuşun döneceği fabrika işlevi.
+pub fn default_bind(slot: usize) -> [u8; 4] {
+    if slot == FN { [0x0A, 1, 0, 0] } else { [0, 0, USAGES[slot], 0] }
+}
+
 #[test]
 fn every_key_has_its_own_slot_and_place() {
     let slots: std::collections::HashSet<_> = KEYS.iter().map(|k| k.slot).collect();

@@ -29,9 +29,14 @@ Kaisel is a small desktop app for the Rampage Kaisel keyboard. Pick one key or m
 - **See the real depth.** Live test shows how far each key is pressed as you press it.
 - **Change the lighting.** Choose an effect, color, brightness and speed, or color keys one by one.
 - **Switch between the keyboard's three profiles.**
-- **Go back.** Before its first write to a profile, the app saves a backup to `Kaisel Yedekleri` in your home folder.
+- **Record macros.** Record up to 16, edit the delays and put them on any key except Fn. They are stored in the keyboard and shared by the three profiles.
+- **Back up and go back.** **Back up** saves the current profile and the macros. The app also keeps the original settings from before its first write. Both are in `Kaisel Yedekleri` in your home folder.
 - **Start with your computer.** On by default once installed; turn it off in the installer (Windows) or at the bottom of the app. Kaisel then starts minimized.
 - **Use it in English or Turkish.** Switch at the bottom of the window.
+
+<p align="center">
+  <img src="./assets/readme/macros.en.png" width="100%" alt="The Macros page: macro M3 is on the End key, with its recorded key presses and delays listed on the right.">
+</p>
 
 ### First use
 
@@ -78,9 +83,14 @@ Kaisel, Rampage Kaisel klavyesi için küçük bir masaüstü uygulaması. Bir y
 - **Gerçek derinliği gör.** Canlı test, bastığın tuşun ne kadar indiğini anında gösterir.
 - **Işığı değiştir.** Efekt, renk, parlaklık ve hız seç ya da tuşları tek tek boya.
 - **Klavyenin üç profili arasında geç.**
-- **Geri dön.** Uygulama bir profile ilk kez yazmadan önce kullanıcı klasöründeki `Kaisel Yedekleri` klasörüne yedek alır.
+- **Makro kaydet.** 16 makroya kadar kaydet, süreleri düzenle ve Fn dışında istediğin tuşa ata. Makrolar klavyenin içinde durur ve üç profilde ortaktır.
+- **Yedekle ve geri dön.** **Yedekle**, o anki profili ve makroları saklar. Uygulama, ilk yazmasından önceki ayarları da ayrıca tutar. İkisi de kullanıcı klasöründeki `Kaisel Yedekleri` klasöründedir.
 - **Bilgisayarla birlikte başlat.** Kurulunca açık gelir; Windows'ta kurulum sırasında, her zaman da uygulamanın altından kapatabilirsin. Kaisel simge durumunda başlar.
 - **Türkçe ya da İngilizce kullan.** Dili pencerenin altından değiştir.
+
+<p align="center">
+  <img src="./assets/readme/macros.tr.png" width="100%" alt="Makro sayfası: M3 makrosu End tuşuna atanmış, kaydedilen basışlar ve süreler sağda listeleniyor.">
+</p>
 
 ### İlk kullanım
 

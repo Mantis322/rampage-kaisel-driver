@@ -9,7 +9,9 @@ use std::{sync::Arc, thread, time::Duration};
 
 pub enum Cmd {
     Apply(State),
-    Restore,
+    Backup,
+    /// `true`: ilk yedek, `false`: Yedekle düğmesiyle alınan.
+    Restore(bool),
     Profile(u8),
     Live(bool),
 }
@@ -129,7 +131,8 @@ fn session(
                 continue;
             }
             Ok(Cmd::Apply(s)) => dev.apply(&s).map(|s| (s, t("Ayarlar klavyeye yazıldı ve doğrulandı.", "Settings written to the keyboard and verified."))),
-            Ok(Cmd::Restore) => dev.restore().map(|s| (s, t("İlk yedeğe dönüldü.", "The first backup was restored."))),
+            Ok(Cmd::Backup) => dev.save_backup().map(|s| (s, t("Bu profil yedeklendi.", "This profile was backed up."))),
+            Ok(Cmd::Restore(first)) => dev.restore(first).map(|s| (s, t("Yedeğe dönüldü.", "The backup was restored."))),
             Ok(Cmd::Profile(p)) => dev.set_profile(p).and_then(|_| dev.read()).map(|s| (s, t("Profil değişti.", "Profile changed."))),
         };
         match result {
